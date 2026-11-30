@@ -29,9 +29,11 @@ gi.require_foreign("cairo")          # let PangoCairo draw onto pycairo contexts
 gi.require_version("Gtk", "4.0")
 gi.require_version("Pango", "1.0")
 gi.require_version("PangoCairo", "1.0")
-from gi.repository import Gdk, GLib, Gtk, Pango, PangoCairo  # noqa: E402
+from gi.repository import (Gdk, Gio, GLib, Gtk, Pango,  # noqa: E402
+                           PangoCairo)
 
 from .decode import dew_point  # noqa: E402
+from . import settings  # noqa: E402
 
 FAMILY = "Inter"
 FAMILY_BIG = "Inter Display"
@@ -175,6 +177,7 @@ class View:
     def __init__(self):
         self.t = 0.0
         self.hour_override = None
+        self.source_label = ""
         self.temp = 11.0
         self.hum = 70.0
         self.wind = 0.0
@@ -212,6 +215,16 @@ class View:
         self.drops = [(self.seed.uniform(0, 1), self.seed.uniform(0, 1),
                        self.seed.uniform(0.8, 1.6), self.seed.uniform(0.6, 1.0))
                       for _ in range(120)]
+
+    def reset(self):
+        """Forget the history when the data source changes."""
+        self.history = []
+        self.last_seen = None
+        self.station = None
+        self.packets = 0
+        self.show_temp = 0.0
+        self.last_rain = None
+        self._hist_key = None
 
     # ---------------------------------------------------------------- data
     def update(self, model, dt):
@@ -509,6 +522,9 @@ class View:
                 bits.append(f"{self.others} other sensor(s) ignored")
             text(cr, "  ·  ".join(bits), w - pad, pad + 30, 11.5, (1, 1, 1),
                  "normal", "right", 0.42)
+        if self.source_label:
+            text(cr, f"via {self.source_label}", w - pad, pad + 48, 11,
+                 (1, 1, 1), "normal", "right", 0.28)
 
     def draw_temp_gauge(self, cr, cx, cy, r, accent):
         cr.new_path()      # cairo_arc connects from any current point
@@ -789,7 +805,7 @@ class View:
         if self.t > 22.0:
             return
         a = clamp((22.0 - self.t) / 6.0, 0.0, 1.0) * 0.28
-        text(cr, "drag to move   \u00b7   F11 fullscreen   \u00b7   esc quit",
+        text(cr, "drag to move   \u00b7   F11 fullscreen   \u00b7   C data source   \u00b7   esc quit",
              w - 34, h - 14, 10.5, (1, 1, 1), "normal", "right", a, spacing=0.5)
 
     def draw_history(self, cr, x, y, w, h, accent):
@@ -947,10 +963,25 @@ def snapshot(path, width=1180, height=760, model=None, seconds=6.0, hour=None):
     print(f"wrote {path} ({width}x{height})")
 
 
+def build_source(target):
+    """Create and start the data source described by `target`."""
+    if target.get("local"):
+        from .radio import LocalFeed
+        return LocalFeed(freq=target.get("freq", 433.92),
+                         gain=target.get("gain", 12.0),
+                         interval=target.get("interval", 8.0))
+    from .client import RemoteSource
+    return RemoteSource(target["host"], target["port"])
+
+
 class App(Gtk.Application):
-    def __init__(self, source, fps=30, fullscreen=False):
-        super().__init__(application_id="uk.local.WeatherDisplay")
+    def __init__(self, source, target, fps=30, fullscreen=False):
+        # NON_UNIQUE: launching with a different --host must open its own window
+        # instead of being forwarded to (and ignored by) an already running one
+        super().__init__(application_id="uk.local.WeatherDisplay",
+                         flags=Gio.ApplicationFlags.NON_UNIQUE)
         self.source = source
+        self.target = target
         self.fullscreen = fullscreen
         self.frame_ms = max(8, int(1000 / fps))
         self.view = View()
@@ -958,6 +989,9 @@ class App(Gtk.Application):
         self.hist_ver = -1
         self.model = {}
         self.frames = 0
+        self._selftest_start = None
+        self.settings_dialog = None
+        self.view.source_label = settings.label(target)
 
     def do_activate(self):
         win = Gtk.ApplicationWindow(application=self, title="Garden Weather")
@@ -982,7 +1016,9 @@ class App(Gtk.Application):
 
     def capture_window(self):
         """Headless liveness check: is the window drawing, is data arriving?"""
-        if self.model.get("latest") is None and self.t < 90:
+        if self._selftest_start is None:
+            self._selftest_start = time.time()
+        if self.model.get("latest") is None and time.time() - self._selftest_start < 40:
             GLib.timeout_add_seconds(5, self.capture_window)
             return False
         print(f"drawn {self.frames} frames; status={self.model.get('status')}; "
@@ -990,7 +1026,120 @@ class App(Gtk.Application):
         self.quit()
         return False
 
+    def set_source(self, target):
+        """Swap the data source live, without restarting the window."""
+        try:
+            source = build_source(target)
+        except Exception as e:                   # noqa: BLE001 - show the reason
+            self.view.source_label = f"{settings.label(target)} (failed: {e})"
+            return False
+        source.start()
+        self.source = source
+        self.target = target
+        self.hist_ver = -1
+        self.view.reset()
+        self.view.source_label = settings.label(target)
+        return True
+
+    def open_settings(self):
+        if self.settings_dialog is not None:
+            self.settings_dialog.present()
+            return
+        target = dict(self.target)
+        dlg = Gtk.Window(transient_for=self.win, modal=True, title="Data source")
+        self.settings_dialog = dlg
+        dlg.connect("close-request", self._settings_closed)
+        dlg.set_default_size(380, -1)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        for edge in ("top", "bottom", "start", "end"):
+            getattr(box, f"set_margin_{edge}")(18)
+
+        title = Gtk.Label(xalign=0)
+        title.set_markup("<b>Where should the display get its data?</b>")
+        box.append(title)
+
+        local = Gtk.CheckButton(label="Use a radio attached to this machine")
+        local.set_active(bool(target.get("local")))
+        box.append(local)
+
+        grid = Gtk.Grid(column_spacing=10, row_spacing=8)
+        grid.attach(Gtk.Label(label="Collector host", xalign=0), 0, 0, 1, 1)
+        host = Gtk.Entry()
+        host.set_text(target.get("host") or settings.DEFAULT_HOST)
+        host.set_hexpand(True)
+        grid.attach(host, 1, 0, 1, 1)
+        grid.attach(Gtk.Label(label="Port", xalign=0), 0, 1, 1, 1)
+        port = Gtk.Entry()
+        port.set_text(str(target.get("port") or settings.DEFAULT_PORT))
+        port.set_input_purpose(Gtk.InputPurpose.DIGITS)
+        grid.attach(port, 1, 1, 1, 1)
+        box.append(grid)
+
+        problem = Gtk.Label(xalign=0)
+        problem.add_css_class("error")
+        box.append(problem)
+
+        buttons = Gtk.Box(spacing=8, halign=Gtk.Align.END)
+        cancel = Gtk.Button(label="Cancel")
+        keep = Gtk.Button(label="Save")
+        keep.add_css_class("suggested-action")
+        buttons.append(cancel)
+        buttons.append(keep)
+        box.append(buttons)
+        dlg.set_child(box)
+
+        def sync(*_):
+            live = not local.get_active()
+            for w in (host, port):
+                w.set_sensitive(live)
+
+        def apply(*_):
+            new = {"local": local.get_active()}
+            if not new["local"]:
+                new["host"] = host.get_text().strip() or settings.DEFAULT_HOST
+                try:
+                    new["port"] = int(port.get_text().strip())
+                except ValueError:
+                    problem.set_text("Port must be a number.")
+                    return
+                if not 0 < new["port"] < 65536:
+                    problem.set_text("Port must be between 1 and 65535.")
+                    return
+            for k in ("freq", "gain", "interval"):
+                if k in self.target:
+                    new[k] = self.target[k]
+            try:
+                # only the source itself is a setting; freq/gain belong to --local
+                settings.save({k: new[k] for k in ("local", "host", "port")
+                               if k in new})
+            except OSError as e:
+                problem.set_text(f"Cannot save settings: {e}")
+                return
+            self.set_source(new)
+            dlg.close()
+
+        local.connect("toggled", sync)
+        cancel.connect("clicked", lambda *_: dlg.close())
+        keep.connect("clicked", apply)
+        host.connect("activate", apply)
+        port.connect("activate", apply)
+
+        keys = Gtk.EventControllerKey()
+        keys.connect("key-pressed", lambda _c, kv, *_: (
+            dlg.close() if kv == Gdk.KEY_Escape else None))
+        dlg.add_controller(keys)
+        sync()
+        dlg.present()
+        host.grab_focus()
+
+    def _settings_closed(self, *_):
+        self.settings_dialog = None
+        return False
+
     def on_key(self, _c, keyval, _code, _state):
+        if keyval == Gdk.KEY_c:
+            self.open_settings()
+            return True
         if keyval in (Gdk.KEY_Escape, Gdk.KEY_q):
             self.quit()
             return True
@@ -1027,7 +1176,8 @@ def main(argv=None):
         description="Live display for a 433 MHz weather station.")
     ap.add_argument("--host", default=None,
                     help="collector host to read from (e.g. garage.local)")
-    ap.add_argument("--port", type=int, default=8721, help="collector HTTP port")
+    ap.add_argument("--port", type=int, default=None,
+                    help="collector HTTP port (default 8721, or the saved setting)")
     ap.add_argument("--local", action="store_true",
                     help="use a radio attached to this machine instead of a collector")
     ap.add_argument("--fullscreen", action="store_true", help="start fullscreen")
@@ -1053,15 +1203,12 @@ def main(argv=None):
         snapshot(a.snapshot, a.width, a.height, hour=a.hour)
         return 0
 
-    if a.local:
-        from .radio import LocalFeed
-        source = LocalFeed(freq=a.freq, gain=a.gain, interval=a.interval)
-    else:
-        from .client import RemoteSource
-        source = RemoteSource(a.host or "127.0.0.1", a.port)
+    target = settings.resolve(a.host, a.port, a.local)
+    target.update({"freq": a.freq, "gain": a.gain, "interval": a.interval})
+    source = build_source(target)
     source.start()
 
-    app = App(source, fps=a.fps, fullscreen=a.fullscreen)
+    app = App(source, target, fps=a.fps, fullscreen=a.fullscreen)
     app.selftest = a.selftest
     return app.run([sys.argv[0]])
 

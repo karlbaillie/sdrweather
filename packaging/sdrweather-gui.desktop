@@ -3,7 +3,8 @@ Type=Application
 Version=1.0
 Name=Garden Weather
 Comment=Live 433 MHz weather station display
-Exec=sdrweather-gui --host 127.0.0.1
+# the data source comes from ~/.config/sdrweather/gui.json (or press C in the app)
+Exec=sdrweather-gui
 Icon=weather-few-clouds
 Terminal=false
 Categories=Science;

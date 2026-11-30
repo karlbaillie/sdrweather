@@ -98,11 +98,30 @@ sudo systemctl status sdrweather-collector
 ```bash
 python3 -m venv --system-site-packages ~/.venvs/sdrweather
 ~/.venvs/sdrweather/bin/pip install /path/to/sdrweather
-~/.venvs/sdrweather/bin/sdrweather-gui --host garage.local
+~/.venvs/sdrweather/bin/sdrweather-gui --host garage.local    # first run
+~/.venvs/sdrweather/bin/sdrweather-gui                        # from then on
 ```
 
-Keys: **F11** fullscreen, **Esc**/**Q** quit, drag anywhere to move (the window
-has no title bar). `--fps 20` roughly halves the CPU cost of the animation.
+Keys: **C** data source, **F11** fullscreen, **Esc**/**Q** quit, drag anywhere
+to move (the window has no title bar). `--fps 20` roughly halves the CPU cost of
+the animation.
+
+#### Choosing the data source
+
+Press **C** in the app and type the collector's host and port — or tick "use a
+radio attached to this machine". The choice is remembered in
+`~/.config/sdrweather/gui.json`, and the header always shows where the numbers
+came from (`via garage.local:8721`), which makes a misconfigured hall screen
+obvious instead of mysterious.
+
+```json
+{ "host": "garage.local", "port": 8721, "local": false }
+```
+
+Precedence, highest first: `--local`, `--host`/`--port`,
+`SDRWEATHER_HOST`/`SDRWEATHER_PORT`, that config file, then `127.0.0.1:8721`.
+So a kiosk can be pinned with flags while the same binary is used interactively
+elsewhere.
 
 For a kiosk screen, launch it at login with `--fullscreen`
 (see `packaging/sdrweather-gui.desktop`).
@@ -127,7 +146,7 @@ sdrweather-collector [--freq 433.92] [--gain 12] [--interval 8]
                      [--mqtt-user U] [--mqtt-password P] [--mqtt-prefix sdrweather]
                      [--once] [--once-seconds 20]
 
-sdrweather-gui       [--host HOST] [--port 8721] | [--local]
+sdrweather-gui       [--host HOST] [--port PORT] | [--local]
                      [--fullscreen] [--fps 30]
                      [--snapshot out.png [--hour 13]] [--selftest]
 
@@ -168,6 +187,7 @@ red when something is wrong.
 | `no available RSP devices found` | the kernel's `msi2500` DVB driver claimed the radio, or a previous client still holds it. `scripts/install-pi.sh` blacklists the driver; only one process may use the radio at a time. |
 | `/health` shows `last_seen_age_s` growing | nothing is being decoded: wrong band (`--freq`), too little gain, or the antenna is on the wrong port (see below). |
 | `systemctl stop` hangs | fixed in 1.0.0; on older builds `sdrweather-collector` deadlocked on SIGTERM. |
+| Display ignores `--host` | another display was already running: 1.0.0 allows multiple instances, older builds forwarded the launch to the existing window (and silently dropped your flag). |
 | Display says *collector unreachable* | wrong `--host`/`--port`, or the collector is bound to `127.0.0.1` only. |
 | Everything decodes but numbers look wrong | gain too high — this radio clips easily above ~12. |
 
@@ -186,6 +206,7 @@ src/sdrweather/
   collector.py   HTTP API + history + MQTT wiring (the service)
   radio.py       SoapySDR capture + rtl_433 invocation (the only hardware code)
   client.py      HTTP client used by the GUI
+  settings.py    data-source config file, precedence, labels
   gui.py         GTK4/Cairo display
   decode.py      pure parsing helpers (tested without hardware)
   mqtt.py        Home Assistant discovery + state publishing
