@@ -49,7 +49,9 @@ def discovery_configs(node, device_name, base_topic, model):
         }
         if dclass:
             cfg["device_class"] = dclass
-            cfg["state_class"] = "measurement"
+            # rain is a cumulative tip-bucket counter, not an instantaneous value
+            cfg["state_class"] = ("total_increasing" if field == "rain"
+                                  else "measurement")
         if icon:
             cfg["icon"] = icon
         out[f"homeassistant/sensor/{node}_{field}/config"] = json.dumps(cfg)

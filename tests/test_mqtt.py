@@ -28,6 +28,9 @@ def test_discovery_marks_units_and_classes():
     assert temp["device_class"] == "temperature"
     rain = json.loads(cfgs["homeassistant/sensor/n_rain/config"])
     assert rain["device_class"] == "precipitation"
+    assert rain["state_class"] == "total_increasing"   # cumulative counter
+    hum = json.loads(cfgs["homeassistant/sensor/n_hum/config"])
+    assert hum["state_class"] == "measurement"
 
 
 def test_state_payload_drops_missing_values():
