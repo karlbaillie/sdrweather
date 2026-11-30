@@ -1,6 +1,6 @@
 [Unit]
 Description=SDR 433 MHz weather collector
-Documentation=https://github.com/example/sdrweather
+Documentation=https://github.com/karlbaillie/sdrweather
 After=network-online.target sdrplay.service
 Wants=network-online.target sdrplay.service
 

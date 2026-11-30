@@ -8,7 +8,7 @@ of one core. A Pi Zero 2 W, Pi 3 or newer is plenty.
 ## Install
 
 ```bash
-git clone https://github.com/example/sdrweather.git
+git clone https://github.com/karlbaillie/sdrweather.git
 cd sdrweather
 sudo bash scripts/install-pi.sh
 ```

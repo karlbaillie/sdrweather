@@ -80,7 +80,7 @@ building the SoapySDRPlay3 module.
 ### 1. Collector (the machine with the radio)
 
 ```bash
-git clone https://github.com/example/sdrweather.git
+git clone https://github.com/karlbaillie/sdrweather.git
 cd sdrweather
 sudo bash scripts/install-pi.sh          # drivers, venv at /opt/sdrweather, systemd unit
 sudo -u sdrweather /opt/sdrweather/bin/sdrweather-collector --once   # sanity check
