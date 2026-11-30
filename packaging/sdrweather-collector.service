@@ -1,0 +1,22 @@
+[Unit]
+Description=SDR 433 MHz weather collector
+Documentation=https://github.com/example/sdrweather
+After=network-online.target sdrplay.service
+Wants=network-online.target sdrplay.service
+
+[Service]
+Type=simple
+User=sdrweather
+Group=plugdev
+Environment=SDRWEATHER_MQTT_BROKER=
+Environment=SDRWEATHER_MQTT_USER=
+Environment=SDRWEATHER_MQTT_PASSWORD=
+ExecStart=/opt/sdrweather/bin/sdrweather-collector \
+    --history-file /var/lib/sdrweather/history.jsonl \
+    --mqtt-broker ${SDRWEATHER_MQTT_BROKER}
+Restart=always
+RestartSec=5
+StateDirectory=sdrweather
+
+[Install]
+WantedBy=multi-user.target

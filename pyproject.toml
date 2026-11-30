@@ -1,0 +1,47 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sdrweather"
+description = "Live 433 MHz weather station: headless collector + native desktop display"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "the sdrweather authors" }]
+keywords = ["sdr", "weather", "rtl_433", "433mhz", "home-assistant", "gtk4", "wayland"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Environment :: X11 Applications :: GTK",
+  "Intended Audience :: End Users/Desktop",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Python :: 3",
+  "Topic :: Home Automation",
+]
+dependencies = ["numpy"]
+dynamic = ["version"]
+
+[project.optional-dependencies]
+mqtt = ["paho-mqtt>=2.0"]
+dev = ["pytest>=7"]
+
+[project.scripts]
+sdrweather-collector = "sdrweather.collector:main"
+sdrweather-gui = "sdrweather.gui:main"
+sdrweather-spectrum = "sdrweather.spectrum:main"
+
+[project.urls]
+Homepage = "https://github.com/example/sdrweather"
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.dynamic]
+version = { attr = "sdrweather.__version__" }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
