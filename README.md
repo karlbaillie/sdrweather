@@ -16,6 +16,24 @@ Assistant** can pick it up over MQTT.
 
 </details>
 
+## Backstory
+
+The station in these screenshots is not mine.
+
+One evening I spotted a garden weather station over the fence: anemometer
+spinning with a suspiciously professional bearing, the sort of kit that costs
+more than the SDR. A sweep at 433.92 MHz confirmed it — `Cotech-367959`, id 189,
+beaconing every 16 seconds to anyone in range, whether or not they own a garden.
+
+So I asked. They said yes, and found it funny that their anemometer had
+developed an audience. They get a free receiver-slash-antenna diagnostic; I get
+wind speed and a nice thing to look at in the hall. Arguably the better half of
+that deal is mine.
+
+Worth saying plainly, since the whole project hangs off it: these sensors
+broadcast in the clear and cannot tell who is listening. "With permission" is
+the reason this is a weather project and not a blog post about being a nuisance.
+
 ## What you get
 
 * **Collector** (`sdrweather-collector`) — headless, runs on the machine with
